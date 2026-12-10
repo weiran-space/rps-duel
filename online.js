@@ -19,6 +19,39 @@ const SUPPORT = {
   ear:   { name: '耳朵', icon: '👂', desc: '让对手告知你他下一张一定不是哪种牌' },
 };
 
+const RULES_HTML = `
+<div class="rules">
+  <h3>双人联机</h3>
+  <p>两人各用一台设备打开同一个网址：一个人创建房间，另一个人输入 4 位房间号加入。每台设备只显示自己的手牌，对手只显示数量。</p>
+
+  <h3>猜拳牌</h3>
+  <p>共 10 张：✊ 石头 ×4、✌️ 剪刀 ×4、✋ 布 ×2。每局双方各抽 3 张，分 3 个回合同时出牌，赢下回合多的人获得本局。</p>
+  <p class="muted">石头胜剪刀，剪刀胜布，布胜石头；双方出同一种牌则本回合平局。</p>
+
+  <h3>平局加赛</h3>
+  <p>3 个回合打平后，全部洗牌，双方各抽 2 张，先赢下一个回合的人胜出；两回合都平就再洗牌各抽 2 张。</p>
+
+  <h3>辅助卡</h3>
+  <p>共 10 张（每种 2 张），双方各随机 3 张，余下 4 张留在公共牌堆。出牌前使用，用掉即弃。</p>
+  <ul>
+    <li><b>👁️ 眼睛</b>：查看本局未抽到的 2 张牌。</li>
+    <li><b>👈 左手</b>：自己多摸 1 张，再弃 1 张并展示给对手。</li>
+    <li><b>👉 右手</b>：双方各摸 1 张并各弃 1 张；对手弃的牌展示给你。</li>
+    <li><b>👄 嘴巴</b>：让对手报出他手中数量最少的一种牌型。</li>
+    <li><b>👂 耳朵</b>：让对手告诉你，他下一张一定不是哪种牌型。</li>
+  </ul>
+
+  <h3>惩罚</h3>
+  <p>每局结束后，胜方可以要求败方接受惩罚：</p>
+  <ul>
+    <li>败方<b>接受</b>：执行惩罚，并从公共牌堆拿 1 张辅助卡；</li>
+    <li>败方<b>拒绝</b>：胜方从公共牌堆拿 1 张辅助卡。</li>
+  </ul>
+
+  <h3>胜负</h3>
+  <p>先赢 2 局的人赢下整场比赛（三局两胜）。</p>
+</div>`;
+
 const $ = (id) => document.getElementById(id);
 
 let code = '';
@@ -170,13 +203,13 @@ async function send(action) {
 
 /* ===================== 弹窗 ===================== */
 
-function showModal(title, html, buttons) {
+function showModal(title, html, buttons, className) {
   return new Promise((resolve) => {
     const overlay = document.createElement('div');
     overlay.className = 'overlay';
 
     const box = document.createElement('div');
-    box.className = 'modal';
+    box.className = 'modal' + (className ? ' ' + className : '');
     box.innerHTML =
       `<h2>${title}</h2>` +
       `<div class="modal-body">${html}</div>` +
@@ -198,6 +231,10 @@ function showModal(title, html, buttons) {
     overlay.appendChild(box);
     $('modal-root').appendChild(overlay);
   });
+}
+
+function showRules() {
+  return showModal('规则', RULES_HTML, [{ label: '知道了', value: 1, primary: true }], 'rules-modal');
 }
 
 function toast(text) {
@@ -531,12 +568,21 @@ function init() {
     }
   } catch (e) { /* ignore */ }
 
+  let seenRules = false;
+  try { seenRules = localStorage.getItem('rps-rules-seen') === '1'; } catch (e) { /* ignore */ }
+  if (!seenRules) {
+    try { localStorage.setItem('rps-rules-seen', '1'); } catch (e) { /* ignore */ }
+    setTimeout(() => { showRules(); }, 350);
+  }
+
   const params = new URLSearchParams(location.search);
   if (params.get('room')) $('code').value = params.get('room');
   if (params.get('name')) $('name').value = params.get('name');
 
   $('btn-create').addEventListener('click', createRoom);
   $('btn-join').addEventListener('click', joinRoom);
+  $('btn-rules').addEventListener('click', showRules);
+  $('btn-lobby-rules').addEventListener('click', showRules);
   $('btn-room').addEventListener('click', showRoom);
   $('btn-leave').addEventListener('click', leave);
 

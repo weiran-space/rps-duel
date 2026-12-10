@@ -46,3 +46,31 @@
 
 /* 联机时无需换人遮罩，隐藏可能残留的 handoff */
 #handoff-root{display:none}
+
+/* 大厅里的“先看规则”文字按钮 */
+.link-btn{
+  margin-top:14px;
+  padding:4px 8px;
+  border:none;background:none;
+  color:var(--gold-soft);
+  font-size:12.5px;letter-spacing:.06em;
+  text-decoration:underline;text-underline-offset:3px;
+  cursor:pointer;font-family:inherit;
+}
+.link-btn:hover{color:#fff}
+
+/* 规则弹窗：更高、内部滚动，避免底部内容被截断 */
+.rules-modal{
+  width:min(560px,100%);
+  max-height:88vh;
+  display:flex;flex-direction:column;
+}
+.rules-modal .modal-body{
+  max-height:none;
+  flex:1 1 auto;
+  min-height:0;
+  overflow-y:auto;
+  scrollbar-width:thin;
+  scrollbar-color:#3a5648 transparent;
+}
+.rules-modal .modal-actions{flex:0 0 auto}
