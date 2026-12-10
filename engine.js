@@ -161,16 +161,14 @@ class Game {
     this.supportFirst = this.roundNo === 1
       ? (Math.random() < 0.5 ? 0 : 1)
       : (this.lastWinner === null ? 0 : this.lastWinner);
-    this.supportTurn = this.supportFirst;
-    this.phase = 'support';
     this.pending = null;
 
     this.pushLog(`—— 第 ${this.roundNo} 局：双方各抽 ${size} 张 ——`, 'round');
     this.pushLog(
-      `本局由 ${this.name(this.supportFirst)} ${this.roundNo === 1 ? '（随机先手）' : '（上局胜者）'} 先使用辅助卡。`,
+      `本局由 ${this.name(this.supportFirst)} ${this.roundNo === 1 ? '（随机先手）' : '（上局胜者）'} 先使用辅助卡（每回合都是他先）。`,
       'sys'
     );
-    this.changed();
+    this.startMatchup();
   }
 
   deal(size) {
@@ -365,8 +363,8 @@ class Game {
   startMatchup() {
     this.committed = [null, null];
     this.forbidden = [null, null];
-    this.phase = 'play';
-    this.playTurn = 0;
+    this.supportTurn = this.supportFirst;
+    this.phase = 'support';
     this.changed();
   }
 
@@ -441,10 +439,8 @@ class Game {
 
   startSuddenAttempt() {
     this.deal(1);
-    this.phase = 'play';
-    this.playTurn = 0;
     this.pushLog(`—— 加赛第 ${this.suddenAttempt} 次：双方各抽 1 张 ——`, 'round');
-    this.changed();
+    this.startMatchup();
   }
 
   /* ---------- 惩罚 ---------- */
