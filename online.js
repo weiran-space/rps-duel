@@ -1,0 +1,554 @@
+'use strict';
+
+/* =====================================================================
+   猜拳对决 · 联机客户端（薄客户端）
+   服务器跑完整规则，这里只负责渲染服务器发来的视图 + 发送操作。
+   ===================================================================== */
+
+const RPS = {
+  rock:     { name: '石头', icon: '✊' },
+  scissors: { name: '剪刀', icon: '✌️' },
+  paper:    { name: '布',   icon: '✋' },
+};
+const ORDER = ['rock', 'scissors', 'paper'];
+const SUPPORT = {
+  eye:   { name: '眼睛', icon: '👁️', desc: '查看本局未抽到的猜拳牌中的两张' },
+  left:  { name: '左手', icon: '👈', desc: '自己多摸一张，再弃一张并展示给对手' },
+  right: { name: '右手', icon: '👉', desc: '双方各摸一张并弃一张；对手的弃牌展示给你' },
+  mouth: { name: '嘴巴', icon: '👄', desc: '让对手报出他手中数量最少的一种牌' },
+  ear:   { name: '耳朵', icon: '👂', desc: '让对手告知你他下一张一定不是哪种牌' },
+};
+
+const $ = (id) => document.getElementById(id);
+
+let code = '';
+let token = '';
+let view = null;
+let es = null;
+let lastFlash = 0;
+let lastLogLen = -1;
+let lastSeq = -1;
+let lastGameId = null;
+let sending = false;
+let rematchSent = false;
+
+/* ===================== 大厅 ===================== */
+
+function setMsg(text) {
+  $('lobby-msg').textContent = text || '';
+}
+
+async function createRoom() {
+  const name = ($('name').value || '').trim().slice(0, 8) || '玩家1';
+  setMsg('创建中…');
+  try {
+    const r = await fetch('/api/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || '创建失败');
+    code = d.code;
+    token = d.token;
+    enterGame();
+  } catch (e) {
+    setMsg(e.message || '创建失败');
+  }
+}
+
+async function joinRoom() {
+  const name = ($('name').value || '').trim().slice(0, 8) || '玩家2';
+  const c = ($('code').value || '').trim();
+  if (!/^\d{4}$/.test(c)) {
+    setMsg('请输入 4 位数字房间号');
+    return;
+  }
+  setMsg('加入中…');
+  try {
+    const r = await fetch('/api/join', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, code: c }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || '加入失败');
+    code = c;
+    token = d.token;
+    enterGame();
+  } catch (e) {
+    setMsg(e.message || '加入失败');
+  }
+}
+
+function enterGame() {
+  $('lobby').classList.add('hidden');
+  $('game').classList.remove('hidden');
+  $('room-tag').textContent = `房间 ${code}`;
+  try {
+    history.replaceState(null, '', '/?room=' + code);
+  } catch (e) { /* ignore */ }
+  try {
+    sessionStorage.setItem('rps-session', JSON.stringify({ code, token }));
+  } catch (e) { /* ignore */ }
+  connect();
+  startPolling();
+}
+
+let lostRoom = false;
+
+function startPolling() {
+  setInterval(async () => {
+    if (lostRoom) return;
+    try {
+      const r = await fetch(
+        `/api/view?code=${encodeURIComponent(code)}&token=${encodeURIComponent(token)}`,
+        { cache: 'no-store' }
+      );
+      if (r.status === 403) {
+        lostRoom = true;
+        try { sessionStorage.removeItem('rps-session'); } catch (e) { /* ignore */ }
+        showModal('房间已失效', '<p>服务器重启或房间已过期。回到大厅重新创建房间即可。</p>',
+          [{ label: '返回大厅', value: 1, primary: true }])
+          .then(() => { location.href = '/'; });
+        return;
+      }
+      if (!r.ok) return;
+      const v = await r.json();
+      if (v.waiting) return;
+      setConn('已连接', true);
+      render(v);
+    } catch (e) { /* 下次再试 */ }
+  }, 800);
+}
+
+/* ===================== 连接 ===================== */
+
+function setConn(text, ok) {
+  const el = $('conn');
+  el.textContent = text;
+  el.style.color = ok ? '#7ee2b8' : '#f0b35e';
+}
+
+function connect() {
+  if (es) es.close();
+  setConn('连接中…', false);
+  es = new EventSource(
+    '/api/events?code=' + encodeURIComponent(code) + '&token=' + encodeURIComponent(token)
+  );
+  es.onopen = () => setConn('已连接', true);
+  es.onerror = () => setConn('连接中断，正在重连…', false);
+  es.onmessage = (e) => {
+    try {
+      render(JSON.parse(e.data));
+    } catch (err) {
+      console.error(err);
+    }
+  };
+}
+
+/* ===================== 发送操作 ===================== */
+
+async function send(action) {
+  if (sending) return;
+  sending = true;
+  try {
+    const r = await fetch('/api/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, token, action }),
+    });
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({}));
+      console.warn(d.error || '操作失败');
+    }
+  } catch (e) {
+    console.warn(e);
+  }
+  setTimeout(() => { sending = false; }, 350);
+}
+
+/* ===================== 弹窗 ===================== */
+
+function showModal(title, html, buttons) {
+  return new Promise((resolve) => {
+    const overlay = document.createElement('div');
+    overlay.className = 'overlay';
+
+    const box = document.createElement('div');
+    box.className = 'modal';
+    box.innerHTML =
+      `<h2>${title}</h2>` +
+      `<div class="modal-body">${html}</div>` +
+      `<div class="modal-actions"></div>`;
+    const actions = box.querySelector('.modal-actions');
+
+    (buttons || [{ label: '确定', value: 1, primary: true }]).forEach((b) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mbtn' + (b.primary ? ' primary' : '');
+      btn.textContent = b.label;
+      btn.addEventListener('click', () => {
+        overlay.remove();
+        resolve(b.value);
+      });
+      actions.appendChild(btn);
+    });
+
+    overlay.appendChild(box);
+    $('modal-root').appendChild(overlay);
+  });
+}
+
+function toast(text) {
+  const d = document.createElement('div');
+  d.className = 'toast';
+  d.textContent = text;
+  $('toasts').appendChild(d);
+  requestAnimationFrame(() => d.classList.add('in'));
+  setTimeout(() => {
+    d.classList.remove('in');
+    setTimeout(() => d.remove(), 300);
+  }, 2200);
+}
+
+/* ===================== 渲染 ===================== */
+
+function cardEl(type, back, small) {
+  const el = document.createElement('div');
+  el.className = 'card' + (back ? ' back' : ' ' + type) + (small ? ' small' : '');
+  if (back) {
+    el.innerHTML = '<span class="back-mark">猜</span>';
+  } else {
+    el.innerHTML =
+      `<span class="ico">${RPS[type].icon}</span>` +
+      `<span class="nm">${RPS[type].name}</span>`;
+  }
+  return el;
+}
+
+function render(v) {
+  if (v.gameId !== undefined && v.gameId !== lastGameId) {
+    lastGameId = v.gameId;
+    lastSeq = -1;
+  }
+  if (v.seq !== undefined && v.seq <= lastSeq) return;
+  if (v.seq !== undefined) lastSeq = v.seq;
+  view = v;
+  const me = v.you;
+  const opp = v.opp;
+
+  $('who-p1').textContent = me.index === 0 ? me.name : opp.name;
+  $('who-p2').textContent = me.index === 0 ? opp.name : me.name;
+  $('score-p1').textContent = String(v.wins[0]);
+  $('score-p2').textContent = String(v.wins[1]);
+
+  $('me-name').textContent = me.name;
+  $('me-support').textContent = `辅助 ${me.support.length}`;
+  $('opp-name').textContent = opp.name;
+  $('opp-support').textContent = `辅助 ${opp.supportCount}`;
+
+  let title = `第 ${v.roundNo} 局`;
+  if (v.sudden) title += ` · 加赛${v.suddenAttempt > 1 ? ' ' + v.suddenAttempt : ''}`;
+  $('round-title').textContent = title;
+  $('round-score').textContent = `${v.score[0]} : ${v.score[1]}`;
+  $('pool-tag').textContent = `猜拳牌堆 ${v.poolCount}`;
+
+  renderHands(v);
+  renderSupports(v);
+  renderNotes(v);
+  renderSlots(v);
+  renderPrompt(v);
+  renderLog(v);
+
+  if (v.flash && v.flash.id !== lastFlash) {
+    lastFlash = v.flash.id;
+    showModal(v.flash.title, v.flash.html, [{ label: '知道了', value: 1, primary: true }]);
+  }
+
+  if (!v.over) rematchSent = false;
+}
+
+function renderHands(v) {
+  const me = v.you;
+  const hand = $('you-hand');
+  hand.innerHTML = '';
+  const play = v.prompt.type === 'play';
+  const discard = v.prompt.type === 'discard';
+
+  me.hand.forEach((type, i) => {
+    const c = cardEl(type);
+    if (type === me.forbidden) {
+      c.classList.add('forbidden');
+      c.title = '本回合不能出它';
+    } else if (play || discard) {
+      c.classList.add('playable');
+      c.addEventListener('click', () => onCardClick(i));
+    }
+    hand.appendChild(c);
+  });
+
+  const oppHand = $('opp-hand');
+  oppHand.innerHTML = '';
+  for (let i = 0; i < v.opp.handCount; i++) {
+    oppHand.appendChild(cardEl(null, true, true));
+  }
+}
+
+function onCardClick(index) {
+  if (!view) return;
+  const p = view.prompt;
+  if (p.type === 'play') send({ type: 'play', index });
+  else if (p.type === 'discard') send({ type: 'discard', index });
+}
+
+function supportNeed(type) {
+  if (type === 'eye') return 2;
+  if (type === 'left') return 1;
+  if (type === 'right') return 2;
+  return 0;
+}
+
+function renderSupports(v) {
+  const me = v.you;
+  const row = $('support-row');
+  row.innerHTML = '';
+
+  if (!me.support.length) {
+    const d = document.createElement('div');
+    d.className = 'no-support';
+    d.textContent = '没有辅助卡了';
+    row.appendChild(d);
+    return;
+  }
+
+  const play = v.prompt.type === 'play';
+
+  me.support.forEach((type, i) => {
+    const usable = play && v.poolCount >= supportNeed(type);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'support' + (usable ? '' : ' disabled');
+    btn.title = SUPPORT[type].desc;
+    btn.innerHTML =
+      `<span class="s-ico">${SUPPORT[type].icon}</span>` +
+      `<span class="s-nm">${SUPPORT[type].name}</span>`;
+    if (usable) btn.addEventListener('click', () => useSupport(type, i));
+    row.appendChild(btn);
+  });
+}
+
+async function useSupport(type, index) {
+  if (!view || view.prompt.type !== 'play') return;
+  const ok = await showModal(
+    `使用【${SUPPORT[type].name}】？`,
+    `<p>${SUPPORT[type].desc}。</p>`,
+    [
+      { label: '取消', value: 0 },
+      { label: '使用', value: 1, primary: true },
+    ]
+  );
+  if (ok) send({ type: 'support', index });
+}
+
+function renderNotes(v) {
+  const notes = v.you.notes;
+  const box = $('notes');
+  if (!notes || !notes.length) {
+    box.classList.add('hidden');
+    box.innerHTML = '';
+    return;
+  }
+  box.classList.remove('hidden');
+  box.innerHTML =
+    `<div class="notes-title">你的私密情报</div>` +
+    notes.map((n) => `<div class="note">${n}</div>`).join('');
+}
+
+function renderSlots(v) {
+  const slots = $('slots');
+  slots.innerHTML = '';
+  const meIsP1 = v.you.index === 0;
+
+  for (let i = 0; i < v.roundSize; i++) {
+    const m = v.matchups[i];
+    const slot = document.createElement('div');
+    slot.className = 'slot';
+
+    const label = document.createElement('div');
+    label.className = 'slot-label';
+    label.textContent = `第 ${i + 1} 回合`;
+
+    const stack = document.createElement('div');
+    stack.className = 'slot-stack';
+
+    let topEl;
+    let bottomEl;
+    let badgeText = '·';
+    let badgeCls = '';
+
+    if (m) {
+      const myCard = meIsP1 ? m.p1 : m.p2;
+      const opCard = meIsP1 ? m.p2 : m.p1;
+      const won = m.res === (meIsP1 ? 'p1' : 'p2');
+      slot.classList.add('done');
+      topEl = cardEl(opCard, false, true);
+      bottomEl = cardEl(myCard, false, true);
+      badgeText = m.res === 't' ? '平' : won ? '胜' : '负';
+      badgeCls = m.res === 't' ? 'tie' : won ? 'win' : 'lose';
+    } else if (i === v.matchupIndex && (v.phase === 'prep' || v.phase === 'discard' || v.phase === 'declare' || v.phase === 'reveal' || v.phase === 'wait')) {
+      slot.classList.add('active');
+      const topBack = cardEl(null, true, true);
+      if (!v.opp.committed) topBack.classList.add('dim');
+      topEl = topBack;
+      bottomEl = v.committedSelf
+        ? cardEl(v.committedSelf, false, true)
+        : (() => { const b = cardEl(null, true, true); b.classList.add('dim'); return b; })();
+      badgeText = '?';
+      badgeCls = 'question';
+    } else {
+      topEl = cardEl(null, true, true);
+      topEl.classList.add('dim');
+      bottomEl = cardEl(null, true, true);
+      bottomEl.classList.add('dim');
+    }
+
+    const badge = document.createElement('span');
+    badge.className = 'badge ' + badgeCls;
+    badge.textContent = badgeText;
+
+    stack.appendChild(topEl);
+    stack.appendChild(badge);
+    stack.appendChild(bottomEl);
+    slot.appendChild(label);
+    slot.appendChild(stack);
+    slots.appendChild(slot);
+  }
+}
+
+function renderPrompt(v) {
+  const bar = $('prompt-bar');
+  bar.innerHTML = '';
+  const p = v.prompt;
+
+  const text = (s, muted) => {
+    const el = document.createElement('span');
+    el.className = 'prompt-text' + (muted ? ' muted' : '');
+    el.textContent = s;
+    bar.appendChild(el);
+  };
+  const button = (label, primary, fn, disabled) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'mbtn' + (primary ? ' primary' : '');
+    b.textContent = label;
+    b.disabled = !!disabled;
+    b.addEventListener('click', fn);
+    bar.appendChild(b);
+  };
+
+  if (p.type === 'play') {
+    text('轮到你出牌 —— 点一张手牌，或先用辅助卡');
+  } else if (p.type === 'discard') {
+    text(`请选择一张弃置（${p.public ? '会' : '不会'}展示给对方）`);
+  } else if (p.type === 'declare') {
+    text('声明一种本回合不会出的牌型：');
+    p.options.forEach((o) => {
+      button(RPS[o.type].name, false, () => send({ type: 'declare', cardType: o.type }), o.disabled);
+    });
+  } else if (p.type === 'punish-winner') {
+    text('你赢下了本局。要求对方接受惩罚吗？');
+    button('要求惩罚', true, () => send({ type: 'punish', demand: true }));
+    button('算了', false, () => send({ type: 'punish', demand: false }));
+  } else if (p.type === 'punish-loser') {
+    text('对方要求你接受惩罚：');
+    button('接受惩罚', true, () => send({ type: 'punish', accept: true }));
+    button('拒绝', false, () => send({ type: 'punish', accept: false }));
+  } else if (p.type === 'over') {
+    text(v.winner === v.you.index ? '你赢了整场比赛！' : '对方赢了整场比赛。');
+    button('再来一局', true, () => {
+      if (rematchSent) return;
+      rematchSent = true;
+      send({ type: 'rematch' });
+    }, rematchSent);
+  } else {
+    text(v.phase === 'reveal' ? '揭晓中…' : '等待对方…', true);
+  }
+
+  $('hint').textContent = '';
+}
+
+function renderLog(v) {
+  if (v.log.length === lastLogLen) return;
+  lastLogLen = v.log.length;
+  const el = $('log');
+  el.innerHTML = v.log
+    .map((l) => `<li class="log-item ${l.kind}">${l.html}</li>`)
+    .join('');
+  el.scrollTop = el.scrollHeight;
+}
+
+/* ===================== 房间 / 离开 ===================== */
+
+async function showRoom() {
+  const link = location.origin + '/?room=' + code;
+  const r = await showModal(
+    '邀请好友',
+    `<p>房间号：<b style="font-size:22px;letter-spacing:.2em">${code}</b></p>` +
+    `<p class="muted">同一 Wi-Fi 下，让朋友打开（若链接是 localhost，请换成这台电脑的局域网 IP）：</p>` +
+    `<p class="link-line">${link}</p>`,
+    [
+      { label: '复制链接', value: 'copy' },
+      { label: '关闭', value: 0, primary: true },
+    ]
+  );
+  if (r === 'copy') {
+    try {
+      await navigator.clipboard.writeText(link);
+      toast('链接已复制');
+    } catch (e) {
+      toast('复制失败，请手动复制');
+    }
+  }
+}
+
+function leave() {
+  if (es) es.close();
+  try { sessionStorage.removeItem('rps-session'); } catch (e) { /* ignore */ }
+  location.href = location.pathname;
+}
+
+/* ===================== 入口 ===================== */
+
+function init() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem('rps-session') || 'null');
+    if (saved && saved.code && saved.token) {
+      code = saved.code;
+      token = saved.token;
+      enterGame();
+      return;
+    }
+  } catch (e) { /* ignore */ }
+
+  const params = new URLSearchParams(location.search);
+  if (params.get('room')) $('code').value = params.get('room');
+  if (params.get('name')) $('name').value = params.get('name');
+
+  $('btn-create').addEventListener('click', createRoom);
+  $('btn-join').addEventListener('click', joinRoom);
+  $('btn-room').addEventListener('click', showRoom);
+  $('btn-leave').addEventListener('click', leave);
+
+  $('code').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') joinRoom();
+  });
+  $('name').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      if ($('code').value.trim()) joinRoom();
+      else createRoom();
+    }
+  });
+}
+
+window.addEventListener('DOMContentLoaded', init);

@@ -1,0 +1,48 @@
+/* ===================== 联机大厅 ===================== */
+.hidden{display:none !important}
+
+.lobby{
+  min-height:100vh;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:16px;padding:26px;
+}
+.lobby-card{
+  width:min(420px,100%);
+  padding:34px 28px 28px;
+  border-radius:24px;
+  text-align:center;
+  background:linear-gradient(180deg,#12251f,#0b1714);
+  border:1px solid rgba(231,185,95,.22);
+  box-shadow:0 34px 90px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.05);
+}
+.lobby-kicker{font-size:11px;letter-spacing:.24em;color:var(--gold);margin-bottom:8px}
+.lobby-card h1{font-size:27px;letter-spacing:.18em;margin:0 0 8px}
+.lobby-card > .muted{font-size:12.5px;line-height:1.8;margin:0 0 6px}
+.field{display:flex;flex-direction:column;gap:6px;text-align:left;margin:14px 0}
+.field span{font-size:11px;letter-spacing:.16em;color:var(--muted)}
+.field input{
+  width:100%;padding:11px 14px;border-radius:12px;
+  border:1px solid rgba(255,255,255,.14);
+  background:rgba(255,255,255,.045);
+  color:var(--ink);font-size:15px;font-family:inherit;
+  outline:none;transition:.15s;letter-spacing:.06em;
+}
+.field input:focus{border-color:rgba(231,185,95,.6);background:rgba(255,255,255,.07)}
+.mbtn.wide{width:100%;margin-top:4px}
+.or{font-size:11px;letter-spacing:.2em;color:#6d8177;margin:16px 0 2px}
+.lobby-msg{min-height:18px;font-size:12.5px;color:var(--ai);margin-top:12px}
+.lobby-foot{font-size:11.5px;color:#6d8177;letter-spacing:.06em}
+
+/* ===================== 对局里的提示条 ===================== */
+.prompt-bar{
+  display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;
+  min-height:38px;font-size:13px;color:#d5dfd8;text-align:center;
+}
+.prompt-bar .mbtn{padding:8px 16px;font-size:13px}
+.prompt-text{letter-spacing:.05em}
+.prompt-bar .muted{color:#8fa79c}
+
+.room-tag{color:#c9b98e}
+
+/* 联机时无需换人遮罩，隐藏可能残留的 handoff */
+#handoff-root{display:none}

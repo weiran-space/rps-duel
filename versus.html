@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#07110e">
+<title>猜拳对决 · 双人对战</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="versus.css">
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">✊✌️✋</div>
+      <div class="brand-text">
+        <h1>猜拳对决 <span class="mode-tag">双人</span></h1>
+        <p class="sub">同屏轮流 · 手牌保密</p>
+      </div>
+    </div>
+    <div class="scoreboard">
+      <div class="score-side p1"><span class="who">玩家1</span><span class="num" id="score-p1">0</span></div>
+      <div class="colon">:</div>
+      <div class="score-side p2"><span class="num" id="score-p2">0</span><span class="who">玩家2</span></div>
+    </div>
+    <div class="topbar-actions">
+      <a class="ghost" href="index.html">人机</a>
+      <button class="ghost" id="btn-rules" type="button">规则</button>
+      <button class="ghost" id="btn-restart" type="button">重开</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="table">
+      <div class="opponent-zone">
+        <div class="zone-label"><span class="dot p2" id="opp-dot"></span><span id="opp-name">玩家2</span><span class="tag" id="opp-support">辅助 3</span></div>
+        <div class="hand ai-hand" id="opp-hand"></div>
+      </div>
+
+      <div class="arena">
+        <div class="arena-head">
+          <span class="round-title" id="round-title">第 1 局</span>
+          <span class="round-score" id="round-score">0 : 0</span>
+          <span class="tag" id="pool-tag">猜拳牌堆 4</span>
+        </div>
+        <div class="slots" id="slots"></div>
+        <div class="hint" id="hint"></div>
+      </div>
+
+      <div class="you-zone">
+        <div class="support-block">
+          <div class="zone-label"><span class="dot p1" id="me-dot"></span><span id="me-name">玩家1</span><span class="tag" id="me-support">辅助 3</span></div>
+          <div class="notes hidden" id="notes"></div>
+          <div class="support-row" id="support-row"></div>
+        </div>
+        <div class="hand-block">
+          <div class="zone-label right">手牌</div>
+          <div class="hand you-hand" id="you-hand"></div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="logbox">
+      <div class="log-head">战报（公开信息）</div>
+      <ol class="log" id="log"></ol>
+    </aside>
+  </main>
+</div>
+
+<div id="toasts"></div>
+<div id="handoff-root"></div>
+<div id="modal-root"></div>
+
+<script src="versus.js"></script>
+</body>
+</html>
