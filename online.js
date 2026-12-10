@@ -24,12 +24,20 @@ const RULES_HTML = `
   <h3>双人联机</h3>
   <p>两人各用一台设备打开同一个网址：一个人创建房间，另一个人输入 4 位房间号加入。每台设备只显示自己的手牌，对手只显示数量。</p>
 
+  <h3>辅助阶段（先出辅助，再出猜拳）</h3>
+  <p>每局开始，双方先按顺序把辅助卡出完，然后才进入石头剪刀布阶段；打牌过程中不再使用辅助卡。</p>
+  <p>辅助卡<b>可以不出</b>：一张都不用，直接点「结束辅助」即可进入出牌阶段。</p>
+  <ul>
+    <li>第 1 局：随机决定谁先出辅助卡（各 50%）；</li>
+    <li>之后每局：由<strong>上一局胜者</strong>先出辅助卡。</li>
+  </ul>
+
   <h3>猜拳牌</h3>
   <p>共 10 张：✊ 石头 ×4、✌️ 剪刀 ×4、✋ 布 ×2。每局双方各抽 3 张，分 3 个回合同时出牌，赢下回合多的人获得本局。</p>
   <p class="muted">石头胜剪刀，剪刀胜布，布胜石头；双方出同一种牌则本回合平局。</p>
 
   <h3>平局加赛</h3>
-  <p>3 个回合打平后，全部洗牌，双方各抽 2 张，先赢下一个回合的人胜出；两回合都平就再洗牌各抽 2 张。</p>
+  <p>3 个回合打平后，全部洗牌，双方各抽 1 张，先赢下这一回合的人胜出；平局就再洗牌各抽 1 张，直到分出胜负。</p>
 
   <h3>辅助卡</h3>
   <p>共 10 张（每种 2 张），双方各随机 3 张，余下 4 张留在公共牌堆。出牌前使用，用掉即弃。</p>
@@ -37,16 +45,23 @@ const RULES_HTML = `
     <li><b>👁️ 眼睛</b>：查看本局未抽到的 2 张牌。</li>
     <li><b>👈 左手</b>：自己多摸 1 张，再弃 1 张并展示给对手。</li>
     <li><b>👉 右手</b>：双方各摸 1 张并各弃 1 张；对手弃的牌展示给你。</li>
-    <li><b>👄 嘴巴</b>：让对手报出他手中数量最少的一种牌型。</li>
-    <li><b>👂 耳朵</b>：让对手告诉你，他下一张一定不是哪种牌型。</li>
+    <li><b>👄 嘴巴</b>：让对手<b>自己</b>报出一种数量最少的牌型；并列最少时由他选一种。</li>
+    <li><b>👂 耳朵</b>：让对手告诉你，他第一回合一定不是哪种牌型。</li>
   </ul>
 
-  <h3>惩罚</h3>
-  <p>每局结束后，胜方可以要求败方接受惩罚：</p>
+  <h3>惩罚（强制）</h3>
+  <p>每局结束后，胜方<b>必须</b>要求败方接受惩罚：</p>
   <ul>
-    <li>败方<b>接受</b>：执行惩罚，并从公共牌堆拿 1 张辅助卡；</li>
-    <li>败方<b>拒绝</b>：胜方从公共牌堆拿 1 张辅助卡。</li>
+    <li>败方<b>接受</b>：执行惩罚，双方各从公共牌堆拿 1 张辅助卡；</li>
+    <li>败方<b>拒绝</b>：胜方从公共牌堆拿 1 张，败方不拿。</li>
   </ul>
+  <p class="muted">公共牌堆不够时，按实际剩余张数发放。</p>
+
+  <h3>辅助卡上限</h3>
+  <p>每局辅助阶段结束时，手牌上限为 5 张；超过的退回公共牌堆。用过的辅助卡每局洗回公共堆。</p>
+
+  <h3>最终惩罚</h3>
+  <p>先赢 2 局的人获胜；败方<b>不能拒绝</b>最终惩罚，必须完成。</p>
 
   <h3>胜负</h3>
   <p>先赢 2 局的人赢下整场比赛（三局两胜）。</p>
@@ -359,10 +374,10 @@ function renderSupports(v) {
     return;
   }
 
-  const play = v.prompt.type === 'play';
+  const support = v.prompt.type === 'support';
 
   me.support.forEach((type, i) => {
-    const usable = play && v.poolCount >= supportNeed(type);
+    const usable = support && v.poolCount >= supportNeed(type);
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'support' + (usable ? '' : ' disabled');
@@ -376,7 +391,7 @@ function renderSupports(v) {
 }
 
 async function useSupport(type, index) {
-  if (!view || view.prompt.type !== 'play') return;
+  if (!view || view.prompt.type !== 'support') return;
   const ok = await showModal(
     `使用【${SUPPORT[type].name}】？`,
     `<p>${SUPPORT[type].desc}。</p>`,
@@ -433,7 +448,7 @@ function renderSlots(v) {
       bottomEl = cardEl(myCard, false, true);
       badgeText = m.res === 't' ? '平' : won ? '胜' : '负';
       badgeCls = m.res === 't' ? 'tie' : won ? 'win' : 'lose';
-    } else if (i === v.matchupIndex && (v.phase === 'prep' || v.phase === 'discard' || v.phase === 'declare' || v.phase === 'reveal' || v.phase === 'wait')) {
+    } else if (i === v.matchupIndex && ((v.phase === 'support' || v.phase === 'play' || v.phase === 'discard') || v.phase === 'declare' || v.phase === 'reveal' || v.phase === 'wait')) {
       slot.classList.add('active');
       const topBack = cardEl(null, true, true);
       if (!v.opp.committed) topBack.classList.add('dim');
@@ -484,25 +499,36 @@ function renderPrompt(v) {
     bar.appendChild(b);
   };
 
-  if (p.type === 'play') {
-    text('轮到你出牌 —— 点一张手牌，或先用辅助卡');
+  if (p.type === 'support') {
+    text(
+      v.you.index === v.supportFirst
+        ? '辅助阶段（你先手）：可以用辅助卡，也可以不出；完成后点「结束辅助」'
+        : '辅助阶段：可以用辅助卡，也可以不出；完成后点「结束辅助」'
+    );
+    button('结束辅助', true, () => send({ type: 'supportDone' }));
+  } else if (p.type === 'wait-support') {
+    text('对方正在使用辅助卡…', true);
+  } else if (p.type === 'play') {
+    text('出牌阶段：点一张手牌');
   } else if (p.type === 'discard') {
     text(`请选择一张弃置（${p.public ? '会' : '不会'}展示给对方）`);
+  } else if (p.type === 'mouth') {
+    text('对手用【嘴巴】问你：报出一种你手里数量最少的牌型（并列最少时任选一种）：');
+    p.options.forEach((t) => {
+      button(RPS[t].name, false, () => send({ type: 'mouth', cardType: t }));
+    });
   } else if (p.type === 'declare') {
     text('声明一种本回合不会出的牌型：');
     p.options.forEach((o) => {
       button(RPS[o.type].name, false, () => send({ type: 'declare', cardType: o.type }), o.disabled);
     });
-  } else if (p.type === 'punish-winner') {
-    text('你赢下了本局。要求对方接受惩罚吗？');
-    button('要求惩罚', true, () => send({ type: 'punish', demand: true }));
-    button('算了', false, () => send({ type: 'punish', demand: false }));
   } else if (p.type === 'punish-loser') {
     text('对方要求你接受惩罚：');
     button('接受惩罚', true, () => send({ type: 'punish', accept: true }));
     button('拒绝', false, () => send({ type: 'punish', accept: false }));
   } else if (p.type === 'over') {
     text(v.winner === v.you.index ? '你赢了整场比赛！' : '对方赢了整场比赛。');
+    if (v.finalPunishment) text(`最终惩罚（不能拒绝）：${v.finalPunishment}`);
     button('再来一局', true, () => {
       if (rematchSent) return;
       rematchSent = true;
